@@ -89,7 +89,7 @@ export async function extractPage(page, OPS, opts = {}) {
   const paths = [];
   const stats = { images: 0, skippedWhiteFills: 0, clips: 0 };
 
-  let st = { ctm: base, stroke: [0, 0, 0], fill: [0, 0, 0] };
+  let st = { ctm: base, stroke: [0, 0, 0], fill: [0, 0, 0], dash: null };
   const stack = [];
   let subpaths = []; // [{pts:[[x,y]...], closed}]
   let cur = null;
@@ -122,7 +122,7 @@ export async function extractPage(page, OPS, opts = {}) {
       if (pts.length < 2) continue;
       if (pts.length === 2) closed = false;
       const circle = closed && sp.curved ? asCircle(pts) : null;
-      paths.push({ pts, closed, rgb: color.slice(), kind, circle });
+      paths.push({ pts, closed, rgb: color.slice(), kind, circle, dashed: kind === 'stroke' && !!st.dash });
     }
   }
   function endPath() { subpaths = []; cur = null; }
@@ -139,6 +139,11 @@ export async function extractPage(page, OPS, opts = {}) {
         if (args && args[0]) st = { ...st, ctm: mul(args[0], st.ctm) };
         break;
       case OPS.paintFormXObjectEnd: if (stack.length) st = stack.pop(); break;
+      case OPS.setDash: {
+        const arr = args && args[0];
+        st = { ...st, dash: Array.isArray(arr) && arr.some((v) => v > 0) ? arr.slice() : null };
+        break;
+      }
       case OPS.setStrokeRGBColor: st = { ...st, stroke: toRGB(args) }; break;
       case OPS.setFillRGBColor: st = { ...st, fill: toRGB(args) }; break;
       case OPS.paintImageXObject: case OPS.paintInlineImageXObject: case OPS.paintImageMaskXObject:
@@ -207,12 +212,28 @@ export async function extractPage(page, OPS, opts = {}) {
       texts.push({ str: it.str, x: p[0], y: p[1], h, rot, w: it.width });
     }
   }
-  return { paths, texts, stats, width: vx1 - vx0, height: vy1 - vy0 };
+  // Honour the page's /Rotate so the DXF comes out the way the PDF viewer shows it.
+  let W = vx1 - vx0, H = vy1 - vy0;
+  const rot = (((page.rotate || 0) % 360) + 360) % 360;
+  if (rot) {
+    const R = rot === 90 ? ([x, y]) => [y, W - x] : rot === 180 ? ([x, y]) => [W - x, H - y] : ([x, y]) => [H - y, x];
+    for (const p of paths) {
+      p.pts = p.pts.map(R);
+      if (p.circle) { const [cx, cy] = R([p.circle.cx, p.circle.cy]); p.circle = { ...p.circle, cx, cy }; }
+    }
+    for (const t of texts) { [t.x, t.y] = R([t.x, t.y]); t.rot -= rot; }
+    if (rot !== 180) [W, H] = [H, W];
+  }
+  return { paths, texts, stats, width: W, height: H, rotate: rot };
 }
 
 // ---------------- DXF writer (R12 / AC1009, ASCII) ----------------
+// AutoCAD control codes for the common drafting symbols, so they show even with the SHX fonts.
+const ACAD_SYM = { '\u00D8': '%%c', '\u2300': '%%c', '\u00F8': '%%c', '\u00B1': '%%p', '\u00B0': '%%d' };
+const CJK = /[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]/;
 function dxfStr(s) {
   let o = '';
+  s = s.replace(/[\u00D8\u2300\u00F8\u00B1\u00B0]/g, (c) => ACAD_SYM[c]);
   for (const ch of s) {
     const c = ch.codePointAt(0);
     if (c < 32) continue;
@@ -234,7 +255,8 @@ export function toDXF(data, opts = {}) {
   const ents = [];
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   const bb = (x, y) => { if (x < minX) minX = x; if (y < minY) minY = y; if (x > maxX) maxX = x; if (y > maxY) maxY = y; };
-  let nLine = 0, nPoly = 0, nText = 0, nCircle = 0;
+  let nLine = 0, nPoly = 0, nText = 0, nCircle = 0, nDashed = 0;
+  const lt = (p) => (p.dashed ? (nDashed++, '\n6\nDASHED') : '');
 
   for (const p of data.paths) {
     const layer = layerByColor ? 'PDF_' + hex(p.rgb) : '0';
@@ -242,13 +264,13 @@ export function toDXF(data, opts = {}) {
     const pts = p.pts.map(([x, y]) => [x * k, y * k]);
     pts.forEach(([x, y]) => bb(x, y));
     if (p.circle && opts.circles !== false) {
-      ents.push(`0\nCIRCLE\n8\n${layer}\n10\n${f(p.circle.cx * k)}\n20\n${f(p.circle.cy * k)}\n30\n0.0\n40\n${f(p.circle.r * k)}`);
+      ents.push(`0\nCIRCLE\n8\n${layer}${lt(p)}\n10\n${f(p.circle.cx * k)}\n20\n${f(p.circle.cy * k)}\n30\n0.0\n40\n${f(p.circle.r * k)}`);
       nCircle++;
     } else if (pts.length === 2 && !p.closed) {
-      ents.push(`0\nLINE\n8\n${layer}\n10\n${f(pts[0][0])}\n20\n${f(pts[0][1])}\n30\n0.0\n11\n${f(pts[1][0])}\n21\n${f(pts[1][1])}\n31\n0.0`);
+      ents.push(`0\nLINE\n8\n${layer}${lt(p)}\n10\n${f(pts[0][0])}\n20\n${f(pts[0][1])}\n30\n0.0\n11\n${f(pts[1][0])}\n21\n${f(pts[1][1])}\n31\n0.0`);
       nLine++;
     } else {
-      let s = `0\nPOLYLINE\n8\n${layer}\n66\n1\n10\n0.0\n20\n0.0\n30\n0.0\n70\n${p.closed ? 1 : 0}`;
+      let s = `0\nPOLYLINE\n8\n${layer}${lt(p)}\n66\n1\n10\n0.0\n20\n0.0\n30\n0.0\n70\n${p.closed ? 1 : 0}`;
       for (const [x, y] of pts) s += `\n0\nVERTEX\n8\n${layer}\n10\n${f(x)}\n20\n${f(y)}\n30\n0.0`;
       s += `\n0\nSEQEND\n8\n${layer}`;
       ents.push(s);
@@ -257,15 +279,17 @@ export function toDXF(data, opts = {}) {
   }
   for (const t of data.texts) {
     const x = t.x * k, y = t.y * k, h = Math.max(t.h * k, 1e-3);
-    bb(x, y); bb(x + (t.w || 0) * k, y + h);
+    const a = (t.rot * Math.PI) / 180, w = (t.w || 0) * k, c = Math.cos(a), sn = Math.sin(a);
+    bb(x, y); bb(x + w * c, y + w * sn); bb(x - h * sn, y + h * c); bb(x + w * c - h * sn, y + w * sn + h * c);
     ents.push(`0\nTEXT\n8\nTEXT\n10\n${f(x)}\n20\n${f(y)}\n30\n0.0\n40\n${f(h)}\n1\n${dxfStr(t.str)}\n50\n${f(t.rot)}`);
     nText++;
   }
+  const hasCJK = data.texts.some((t) => CJK.test(t.str));
   if (!isFinite(minX)) { minX = minY = 0; maxX = data.width * k; maxY = data.height * k; }
 
   const layerTable = [...layers].map(([n, c]) => `0\nLAYER\n2\n${n}\n70\n0\n62\n${c}\n6\nCONTINUOUS`).join('\n');
   const out = [
-    '999', `PDF2DXF v2 - units: ${units}, scale x${opts.scale || 1}`,
+    '999', `PDF2DXF v3 - units: ${units}, scale x${opts.scale || 1}`,
     '0', 'SECTION', '2', 'HEADER',
     '9', '$ACADVER', '1', 'AC1009',
     '9', '$INSBASE', '10', '0.0', '20', '0.0', '30', '0.0',
@@ -275,14 +299,15 @@ export function toDXF(data, opts = {}) {
     '9', '$LIMMAX', '10', f(data.width * k), '20', f(data.height * k),
     '0', 'ENDSEC',
     '0', 'SECTION', '2', 'TABLES',
-    '0', 'TABLE', '2', 'LTYPE', '70', '1',
+    '0', 'TABLE', '2', 'LTYPE', '70', '2',
     '0', 'LTYPE', '2', 'CONTINUOUS', '70', '0', '3', 'Solid line', '72', '65', '73', '0', '40', '0.0',
+    '0', 'LTYPE', '2', 'DASHED', '70', '0', '3', '__ __ __', '72', '65', '73', '2', '40', f(9 * k), '49', f(6 * k), '49', f(-3 * k),
     '0', 'ENDTAB',
     '0', 'TABLE', '2', 'LAYER', '70', String(layers.size),
     layerTable,
     '0', 'ENDTAB',
     '0', 'TABLE', '2', 'STYLE', '70', '1',
-    '0', 'STYLE', '2', 'STANDARD', '70', '0', '40', '0.0', '41', '1.0', '50', '0.0', '71', '0', '42', '2.5', '3', 'txt', '4', '\u0000',
+    '0', 'STYLE', '2', 'STANDARD', '70', '0', '40', '0.0', '41', '1.0', '50', '0.0', '71', '0', '42', '2.5', '3', hasCJK ? 'simsun.ttc' : 'txt', '4', '\u0000',
     '0', 'ENDTAB',
     '0', 'ENDSEC',
     '0', 'SECTION', '2', 'ENTITIES',
@@ -292,7 +317,7 @@ export function toDXF(data, opts = {}) {
   ].filter((x) => x !== '').join('\n').replace(/\u0000/g, '') + '\n';
   return {
     dxf: out,
-    counts: { lines: nLine, polylines: nPoly, circles: nCircle, texts: nText, layers: layers.size },
+    counts: { lines: nLine, polylines: nPoly, circles: nCircle, texts: nText, layers: layers.size, dashed: nDashed },
     extents: [minX, minY, maxX, maxY],
   };
 }

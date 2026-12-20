@@ -2,7 +2,7 @@ import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { extractPage, toDXF } from '../converter.js';
 import fs from 'fs';
 const [,, inp, outp, pageNo='1', units='mm', scale='1'] = process.argv;
-const doc = await pdfjs.getDocument({ data: new Uint8Array(fs.readFileSync(inp)), standardFontDataUrl: 'node_modules/pdfjs-dist/standard_fonts/' }).promise;
+const doc = await pdfjs.getDocument({ data: new Uint8Array(fs.readFileSync(inp)), standardFontDataUrl: 'node_modules/pdfjs-dist/standard_fonts/', cMapUrl: 'node_modules/pdfjs-dist/cmaps/', cMapPacked: true }).promise;
 const page = await doc.getPage(+pageNo);
 const data = await extractPage(page, pdfjs.OPS);
 const r = toDXF(data, { units, scale: +scale });

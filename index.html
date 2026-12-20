@@ -41,7 +41,7 @@
 <header>
   <h1>📐 PDF<b>2</b>DXF</h1>
   <span class="tag" data-i18n="tag">Vector PDF drawing → DXF for AutoCAD / LibreCAD. Free, private — your file never leaves your browser.</span>
-  <span class="ver">v2</span>
+  <span class="ver">v3</span>
   <button id="lang" title="中文 / English">中文</button>
 </header>
 <main>
@@ -66,6 +66,8 @@
     <button class="primary" id="dl" disabled data-i18n="dl">⬇ Download DXF</button>
   </div>
   <div id="msg"></div>
+  <div id="framed" class="card" hidden style="margin:0 0 12px;border-color:var(--acc2)"><span data-i18n="framed">You are using PDF2DXF inside a preview frame, where the browser may block downloads.</span>
+    <a id="newtab" href="https://suguobin.com/pdf2dxf/" target="_blank" rel="noopener" data-i18n="newtab">Open the full page ↗</a></div>
 
   <div class="grid">
     <div class="views side" id="views">
@@ -80,17 +82,18 @@
   </div>
 </main>
 <footer>
-  PDF2DXF <b>v2</b> · built with AI (Hark) during <i>Merry Shipmas 2026</i> · powered by <a href="https://mozilla.github.io/pdf.js/" target="_blank" rel="noopener">pdf.js</a> ·
+  PDF2DXF <b>v3</b> · built with AI (Hark) during <i>Merry Shipmas 2026</i> · powered by <a href="https://mozilla.github.io/pdf.js/" target="_blank" rel="noopener">pdf.js</a> ·
   <a href="https://github.com/suguobin2021/pdf2dxf" target="_blank" rel="noopener">Source (MIT)</a> ·
   <a href="https://github.com/suguobin2021/pdf2dxf/issues/new" target="_blank" rel="noopener" data-i18n="fb">Feedback</a>
   · <span data-i18n="priv">No upload, no tracking.</span>
 </footer>
 
 <script type="module">
-import * as pdfjs from 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs';
+import * as pdfjs from './vendor/pdfjs/pdf.min.mjs';
 import { extractPage, toDXF } from './converter.js';
-pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
-const CDN = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/';
+// pdf.js 4.10.38 is self-hosted (no CDN), so the tool also loads fast where jsDelivr is slow or blocked.
+pdfjs.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
+const CDN = new URL('./vendor/pdfjs/', import.meta.url).href;
 
 const $ = (id) => document.getElementById(id);
 const I18N = {
@@ -98,38 +101,46 @@ const I18N = {
     pick: '选择 PDF…', sample: '▶ 试用示例（10 秒）', hint: '适用于 CAD 导出的矢量 PDF。扫描件/图片 PDF 暂不支持。', page: '页码', units: '单位',
     scale: '图纸比例 1 :', txt: '文字', fills: '填充图形', layers: '按颜色分图层', dl: '⬇ 下载 DXF', result: '结果', none: '尚未选择文件。',
     how: '左右对比原始 PDF 与提取出的几何图形（即写入 DXF 的内容），下载前就能发现缺线。“叠加”模式会把提取的线以红色画在淡化的 PDF 上。1 PDF 点 = 0.3528 mm。若图纸按 1:10 出图，输入 10 即得实际尺寸。', fb: '反馈', priv: '不上传、不追踪。',
-    pv: '预览', pvside: '与 PDF 左右对比', pvover: '叠加在 PDF 上', pvdxf: '仅 DXF', capPdf: '原始 PDF', capDxf: '提取结果 → 写入 DXF' },
+    pv: '预览', pvside: '与 PDF 左右对比', pvover: '叠加在 PDF 上', pvdxf: '仅 DXF', capPdf: '原始 PDF', capDxf: '提取结果 → 写入 DXF',
+    framed: '你正在预览框里使用 PDF2DXF，浏览器可能会拦截下载。', newtab: '打开完整页面 ↗' },
 };
 const EN = {}; document.querySelectorAll('[data-i18n]').forEach((e) => (EN[e.dataset.i18n] = e.textContent));
-let lang = 'en';
-$('lang').onclick = () => {
-  lang = lang === 'en' ? 'zh' : 'en';
+let lang = 'en', lastMsg = null;
+function setLang(l) {
+  lang = l;
   const d = lang === 'zh' ? I18N.zh : EN;
   document.querySelectorAll('[data-i18n]').forEach((e) => { if (d[e.dataset.i18n]) e.textContent = d[e.dataset.i18n]; });
   $('lang').textContent = lang === 'en' ? '中文' : 'English';
   document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
   if (last) showStats();
-};
+  if (lastMsg) msg(lastMsg);
+}
+$('lang').onclick = () => setLang(lang === 'en' ? 'zh' : 'en');
 const T = (en, zh) => (lang === 'zh' ? zh : en);
 
 let doc = null, fileName = 'drawing', data = null, last = null, pdfImg = null, renderTask = null;
-const msg = (s) => ($('msg').textContent = s || '');
+// msg() takes a plain string or an [en, zh] pair, so the status line follows the language toggle.
+const msg = (s) => { lastMsg = s; $('msg').textContent = Array.isArray(s) ? T(s[0], s[1]) : (s || ''); };
+const M = (en, zh) => [en, zh];
+if ((navigator.language || '').toLowerCase().startsWith('zh')) setLang('zh');
+let framed = false; try { framed = window.self !== window.top; } catch (e) { framed = true; }
+if (framed) { $('framed').hidden = false; $('newtab').href = location.href.split(/[?#]/)[0]; }
 
 async function load(buf, name) {
   try {
-    msg(T('Reading PDF…', '正在读取 PDF…'));
+    msg(M('Reading PDF…', '正在读取 PDF…')); $('dl').disabled = true;
     doc = await pdfjs.getDocument({ data: buf, cMapUrl: CDN + 'cmaps/', cMapPacked: true, standardFontDataUrl: CDN + 'standard_fonts/' }).promise;
     fileName = (name || 'drawing').replace(/\.pdf$/i, '');
     $('page').innerHTML = '';
     for (let i = 1; i <= doc.numPages; i++) $('page').add(new Option(String(i) + ' / ' + doc.numPages, i));
     await convert();
-  } catch (e) { console.error(e); msg(T('Could not read this PDF: ', '无法读取该 PDF：') + e.message); }
+  } catch (e) { console.error(e); msg(M('Could not read this PDF: ' + e.message, '无法读取该 PDF：' + e.message)); }
 }
 async function convert(reextract = true) {
   if (!doc) return;
   try {
     if (reextract) {
-      msg(T('Converting…', '正在转换…'));
+      msg(M('Converting…', '正在转换…'));
       const page = await doc.getPage(+$('page').value || 1);
       data = await extractPage(page, pdfjs.OPS, { includeText: $('text').checked, includeFills: $('fills').checked });
       await renderPdf(page);
@@ -138,27 +149,27 @@ async function convert(reextract = true) {
     draw(); showStats();
     $('dl').disabled = false;
     const n = data.paths.length + data.texts.length;
-    if (!n && data.stats.images) msg(T('This page only contains images (scanned?). Vector geometry is needed — scanned PDFs are not supported in v1.', '该页只有图片（可能是扫描件），v1 不支持扫描 PDF。'));
-    else if (!n) msg(T('No vector geometry found on this page.', '该页未找到矢量图形。'));
-    else msg(T('✓ Ready — click Download DXF.', '✓ 完成——点击“下载 DXF”。'));
+    if (!n && data.stats.images) msg(M('This page only contains images (scanned?). Vector geometry is needed — scanned PDFs are not supported in v1.', '该页只有图片（可能是扫描件），v1 不支持扫描 PDF。'));
+    else if (!n) msg(M('No vector geometry found on this page.', '该页未找到矢量图形。'));
+    else msg(M('✓ Ready — click Download DXF.', '✓ 完成——点击“下载 DXF”。'));
   } catch (e) { console.error(e); msg('Error: ' + e.message); }
 }
 function showStats() {
   const c = last.counts, [x0, y0, x1, y1] = last.extents, u = $('units').value;
   const row = (a, b) => `<div class="stat"><span>${a}</span><b>${b}</b></div>`;
   $('stats').innerHTML = row(T('Lines', '直线'), c.lines) + row(T('Polylines', '多段线'), c.polylines) + row(T('Circles', '圆'), c.circles) +
-    row(T('Texts', '文字'), c.texts) + row(T('Layers', '图层'), c.layers) +
+    row(T('Texts', '文字'), c.texts) + (c.dashed ? row(T('Dashed (DASHED linetype)', '虚线（DASHED 线型）'), c.dashed) : '') + row(T('Layers', '图层'), c.layers) +
     row(T('Size', '尺寸'), `${(x1 - x0).toFixed(1)} × ${(y1 - y0).toFixed(1)} ${u}`) +
     (data.stats.images ? row(T('Images skipped', '跳过的图片'), data.stats.images) : '') +
     `<div class="muted" style="margin-top:6px">${(last.dxf.length / 1024).toFixed(1)} KB · DXF R12 (AC1009)</div>`;
 }
-// Render the original page (unrotated, same frame as the extracted geometry) to an offscreen canvas.
+// Render the original page (as displayed, same frame as the extracted geometry) to an offscreen canvas.
 async function renderPdf(page) {
   pdfImg = null;
   try {
     if (renderTask) { renderTask.cancel(); renderTask = null; }
-    const vp1 = page.getViewport({ scale: 1, rotation: 0 });
-    const vp = page.getViewport({ scale: Math.min(4, 1600 / Math.max(vp1.width, vp1.height)), rotation: 0 });
+    const vp1 = page.getViewport({ scale: 1 });   // uses the page's own /Rotate, same frame as the extracted geometry
+    const vp = page.getViewport({ scale: Math.min(4, 1600 / Math.max(vp1.width, vp1.height)) });
     const c = document.createElement('canvas'); c.width = Math.ceil(vp.width); c.height = Math.ceil(vp.height);
     const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
     renderTask = page.render({ canvasContext: g, viewport: vp });
@@ -190,12 +201,12 @@ function draw() {
   g.lineWidth = overlay ? 1.6 : 1.2;
   for (const p of data.paths) {
     const [r, gg, b] = p.rgb; g.strokeStyle = overlay ? '#e8112d' : r > 230 && gg > 230 && b > 230 ? '#bbb' : `rgb(${r},${gg},${b})`;
-    g.beginPath();
+    g.setLineDash(p.dashed ? [6, 3] : []); g.beginPath();
     if (p.circle) g.arc(X(p.circle.cx), Y(p.circle.cy), p.circle.r * s, 0, Math.PI * 2);
     else { p.pts.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); if (p.closed) g.closePath(); }
     g.stroke();
   }
-  g.fillStyle = overlay ? '#e8112d' : '#0a58ca';
+  g.setLineDash([]); g.fillStyle = overlay ? '#e8112d' : '#0a58ca';
   for (const t of data.texts) {
     g.save(); g.translate(X(t.x), Y(t.y)); g.rotate((-t.rot * Math.PI) / 180);
     g.font = `${Math.max(t.h * s, 4)}px sans-serif`; g.fillText(t.str, 0, 0); g.restore();
@@ -204,7 +215,8 @@ function draw() {
 
 $('pick').onclick = () => $('file').click();
 $('file').onchange = async (e) => { const f = e.target.files[0]; if (f) load(new Uint8Array(await f.arrayBuffer()), f.name); };
-$('sample').onclick = async () => { msg(T('Loading sample…', '正在加载示例…')); const r = await fetch('sample.pdf'); load(new Uint8Array(await r.arrayBuffer()), 'sample-mould-plate.pdf'); };
+$('sample').onclick = async () => { if (framed) $('newtab').href = location.href.split(/[?#]/)[0] + '?sample=1'; msg(M('Loading sample…', '正在加载示例…')); const r = await fetch('sample.pdf'); load(new Uint8Array(await r.arrayBuffer()), 'sample-mould-plate.pdf'); };
+if (new URLSearchParams(location.search).has('sample')) $('sample').click();
 const drop = $('drop');
 ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
 ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
@@ -214,10 +226,15 @@ $('text').onchange = $('fills').onchange = () => convert(true);
 $('units').onchange = $('scale').oninput = $('layers').onchange = () => convert(false);
 $('mode').onchange = () => { if (data) draw(); else $('views').classList.toggle('side', $('mode').value === 'side'); };
 $('dl').onclick = () => {
+  if (!last) return;
+  const name = `${fileName}${doc.numPages > 1 ? '-p' + $('page').value : ''}.dxf`;
   const blob = new Blob([last.dxf], { type: 'application/dxf' });
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-  a.download = `${fileName}${doc.numPages > 1 ? '-p' + $('page').value : ''}.dxf`; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  a.style.display = 'none'; document.body.appendChild(a); a.click(); a.remove();   // anchor must be in the DOM for Firefox
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  if (framed) msg(M(`Saving ${name}… If nothing downloads, this preview frame blocks downloads — use “Open the full page ↗”.`,
+                    `正在保存 ${name}…如果没有下载，说明预览框拦截了下载——请点“打开完整页面 ↗”。`));
+  else msg(M(`✓ Saved ${name}`, `✓ 已保存 ${name}`));
 };
 </script>
 </body>
