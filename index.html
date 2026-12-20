@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PDF2DXF — vector PDF to DXF, free &amp; private</title>
+<meta name="description" content="Convert vector PDF drawings to DXF for AutoCAD / LibreCAD right in your browser. No upload, no signup.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📐</text></svg>">
+<style>
+  :root{--bg:#0f1720;--panel:#16212d;--line:#2a3a4c;--fg:#e8eef4;--mut:#93a4b6;--acc:#4fd1a5;--acc2:#f6c453}
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--fg)}
+  header{max-width:1100px;margin:auto;padding:22px 20px 6px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  h1{margin:0;font-size:26px;letter-spacing:.3px} h1 b{color:var(--acc)}
+  .tag{color:var(--mut);font-size:14px;flex:1;min-width:240px}
+  .ver{font-size:12px;border:1px solid var(--line);border-radius:10px;padding:1px 8px;color:var(--mut)}
+  button,.btn{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer}
+  button:hover{border-color:var(--acc)} button.primary{background:var(--acc);color:#05231a;border-color:var(--acc);font-weight:600}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  main{max-width:1100px;margin:auto;padding:10px 20px 30px}
+  #drop{border:2px dashed var(--line);border-radius:14px;padding:26px;text-align:center;background:var(--panel);transition:.15s}
+  #drop.over{border-color:var(--acc);background:#1b2b3a}
+  #drop p{margin:6px 0;color:var(--mut)}
+  .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:14px 0}
+  label{color:var(--mut);font-size:13px} select,input[type=number]{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:inherit;width:auto}
+  input[type=number]{width:80px}
+  .grid{display:grid;grid-template-columns:1fr 260px;gap:14px} @media(max-width:800px){.grid{grid-template-columns:1fr}}
+  #view{width:100%;aspect-ratio:1.414;background:#fff;border-radius:10px;display:block}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+  .stat{display:flex;justify-content:space-between;border-bottom:1px solid var(--line);padding:4px 0} .stat b{color:var(--acc2)}
+  #msg{min-height:22px;color:var(--acc2);font-size:14px}
+  .muted{color:var(--mut);font-size:13px}
+  footer{max-width:1100px;margin:auto;padding:16px 20px 30px;color:var(--mut);font-size:13px;border-top:1px solid var(--line)}
+  a{color:var(--acc)}
+</style>
+</head>
+<body>
+<header>
+  <h1>📐 PDF<b>2</b>DXF</h1>
+  <span class="tag" data-i18n="tag">Vector PDF drawing → DXF for AutoCAD / LibreCAD. Free, private — your file never leaves your browser.</span>
+  <span class="ver">v1</span>
+  <button id="lang" title="中文 / English">中文</button>
+</header>
+<main>
+  <div id="drop">
+    <p style="font-size:17px;color:var(--fg)" data-i18n="drop">Drop a PDF here</p>
+    <p><button class="primary" id="pick" data-i18n="pick">Choose PDF…</button> &nbsp;
+       <button id="sample" data-i18n="sample">▶ Try a sample (10 s)</button></p>
+    <p class="muted" data-i18n="hint">Works with PDFs exported from CAD (vector). Scanned / photo PDFs are not supported.</p>
+    <input type="file" id="file" accept="application/pdf,.pdf" hidden>
+  </div>
+
+  <div class="row">
+    <label><span data-i18n="page">Page</span> <select id="page"></select></label>
+    <label><span data-i18n="units">Units</span>
+      <select id="units"><option value="mm">mm</option><option value="in">inch</option><option value="pt">PDF points</option></select></label>
+    <label><span data-i18n="scale">Drawing scale 1 :</span> <input type="number" id="scale" value="1" min="0.0001" step="any"></label>
+    <label><input type="checkbox" id="text" checked> <span data-i18n="txt">Text</span></label>
+    <label><input type="checkbox" id="fills" checked> <span data-i18n="fills">Filled shapes</span></label>
+    <label><input type="checkbox" id="layers" checked> <span data-i18n="layers">Layer per colour</span></label>
+    <button class="primary" id="dl" disabled data-i18n="dl">⬇ Download DXF</button>
+  </div>
+  <div id="msg"></div>
+
+  <div class="grid">
+    <canvas id="view" width="1414" height="1000"></canvas>
+    <div class="card">
+      <div style="font-weight:600;margin-bottom:6px" data-i18n="result">Result</div>
+      <div id="stats" class="muted" data-i18n="none">No file yet.</div>
+      <p class="muted" style="margin-top:14px" data-i18n="how">Preview shows exactly the geometry written to the DXF. 1 PDF point = 0.3528 mm. For a drawing plotted at 1:10, enter 10 to get real-world size.</p>
+    </div>
+  </div>
+</main>
+<footer>
+  PDF2DXF <b>v1</b> · built with AI (Hark) during <i>Merry Shipmas 2026</i> · powered by <a href="https://mozilla.github.io/pdf.js/" target="_blank" rel="noopener">pdf.js</a> ·
+  <a href="https://github.com/suguobin2021/pdf2dxf" target="_blank" rel="noopener">Source (MIT)</a> ·
+  <a href="https://github.com/suguobin2021/pdf2dxf/issues/new" target="_blank" rel="noopener" data-i18n="fb">Feedback</a>
+  · <span data-i18n="priv">No upload, no tracking.</span>
+</footer>
+
+<script type="module">
+import * as pdfjs from 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs';
+import { extractPage, toDXF } from './converter.js';
+pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs';
+const CDN = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/';
+
+const $ = (id) => document.getElementById(id);
+const I18N = {
+  zh: { tag: '矢量 PDF 图纸 → DXF（AutoCAD / LibreCAD 可打开）。免费、私密——文件不会离开你的浏览器。', drop: '把 PDF 拖到这里',
+    pick: '选择 PDF…', sample: '▶ 试用示例（10 秒）', hint: '适用于 CAD 导出的矢量 PDF。扫描件/图片 PDF 暂不支持。', page: '页码', units: '单位',
+    scale: '图纸比例 1 :', txt: '文字', fills: '填充图形', layers: '按颜色分图层', dl: '⬇ 下载 DXF', result: '结果', none: '尚未选择文件。',
+    how: '预览即为写入 DXF 的几何图形。1 PDF 点 = 0.3528 mm。若图纸按 1:10 出图，输入 10 即得实际尺寸。', fb: '反馈', priv: '不上传、不追踪。' },
+};
+const EN = {}; document.querySelectorAll('[data-i18n]').forEach((e) => (EN[e.dataset.i18n] = e.textContent));
+let lang = 'en';
+$('lang').onclick = () => {
+  lang = lang === 'en' ? 'zh' : 'en';
+  const d = lang === 'zh' ? I18N.zh : EN;
+  document.querySelectorAll('[data-i18n]').forEach((e) => { if (d[e.dataset.i18n]) e.textContent = d[e.dataset.i18n]; });
+  $('lang').textContent = lang === 'en' ? '中文' : 'English';
+  document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+  if (last) showStats();
+};
+const T = (en, zh) => (lang === 'zh' ? zh : en);
+
+let doc = null, fileName = 'drawing', data = null, last = null;
+const msg = (s) => ($('msg').textContent = s || '');
+
+async function load(buf, name) {
+  try {
+    msg(T('Reading PDF…', '正在读取 PDF…'));
+    doc = await pdfjs.getDocument({ data: buf, cMapUrl: CDN + 'cmaps/', cMapPacked: true, standardFontDataUrl: CDN + 'standard_fonts/' }).promise;
+    fileName = (name || 'drawing').replace(/\.pdf$/i, '');
+    $('page').innerHTML = '';
+    for (let i = 1; i <= doc.numPages; i++) $('page').add(new Option(String(i) + ' / ' + doc.numPages, i));
+    await convert();
+  } catch (e) { console.error(e); msg(T('Could not read this PDF: ', '无法读取该 PDF：') + e.message); }
+}
+async function convert(reextract = true) {
+  if (!doc) return;
+  try {
+    if (reextract) {
+      msg(T('Converting…', '正在转换…'));
+      const page = await doc.getPage(+$('page').value || 1);
+      data = await extractPage(page, pdfjs.OPS, { includeText: $('text').checked, includeFills: $('fills').checked });
+    }
+    last = toDXF(data, { units: $('units').value, scale: +$('scale').value || 1, layerByColor: $('layers').checked });
+    draw(); showStats();
+    $('dl').disabled = false;
+    const n = data.paths.length + data.texts.length;
+    if (!n && data.stats.images) msg(T('This page only contains images (scanned?). Vector geometry is needed — scanned PDFs are not supported in v1.', '该页只有图片（可能是扫描件），v1 不支持扫描 PDF。'));
+    else if (!n) msg(T('No vector geometry found on this page.', '该页未找到矢量图形。'));
+    else msg(T('✓ Ready — click Download DXF.', '✓ 完成——点击“下载 DXF”。'));
+  } catch (e) { console.error(e); msg('Error: ' + e.message); }
+}
+function showStats() {
+  const c = last.counts, [x0, y0, x1, y1] = last.extents, u = $('units').value;
+  const row = (a, b) => `<div class="stat"><span>${a}</span><b>${b}</b></div>`;
+  $('stats').innerHTML = row(T('Lines', '直线'), c.lines) + row(T('Polylines', '多段线'), c.polylines) + row(T('Circles', '圆'), c.circles) +
+    row(T('Texts', '文字'), c.texts) + row(T('Layers', '图层'), c.layers) +
+    row(T('Size', '尺寸'), `${(x1 - x0).toFixed(1)} × ${(y1 - y0).toFixed(1)} ${u}`) +
+    (data.stats.images ? row(T('Images skipped', '跳过的图片'), data.stats.images) : '') +
+    `<div class="muted" style="margin-top:6px">${(last.dxf.length / 1024).toFixed(1)} KB · DXF R12 (AC1009)</div>`;
+}
+function draw() {
+  const cv = $('view'), g = cv.getContext('2d');
+  const W = data.width, H = data.height;
+  cv.height = Math.round(cv.width * (H / W)); cv.style.aspectRatio = W / H;
+  const s = Math.min((cv.width - 20) / W, (cv.height - 20) / H), ox = (cv.width - W * s) / 2, oy = (cv.height - H * s) / 2;
+  const X = (x) => ox + x * s, Y = (y) => cv.height - oy - y * s;
+  g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+  g.strokeStyle = '#e3e8ee'; g.strokeRect(ox, oy, W * s, H * s);
+  g.lineWidth = 1.2;
+  for (const p of data.paths) {
+    const [r, gg, b] = p.rgb; g.strokeStyle = r > 230 && gg > 230 && b > 230 ? '#bbb' : `rgb(${r},${gg},${b})`;
+    g.beginPath();
+    if (p.circle) g.arc(X(p.circle.cx), Y(p.circle.cy), p.circle.r * s, 0, Math.PI * 2);
+    else { p.pts.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); if (p.closed) g.closePath(); }
+    g.stroke();
+  }
+  g.fillStyle = '#0a58ca';
+  for (const t of data.texts) {
+    g.save(); g.translate(X(t.x), Y(t.y)); g.rotate((-t.rot * Math.PI) / 180);
+    g.font = `${Math.max(t.h * s, 4)}px sans-serif`; g.fillText(t.str, 0, 0); g.restore();
+  }
+}
+
+$('pick').onclick = () => $('file').click();
+$('file').onchange = async (e) => { const f = e.target.files[0]; if (f) load(new Uint8Array(await f.arrayBuffer()), f.name); };
+$('sample').onclick = async () => { msg(T('Loading sample…', '正在加载示例…')); const r = await fetch('sample.pdf'); load(new Uint8Array(await r.arrayBuffer()), 'sample-mould-plate.pdf'); };
+const drop = $('drop');
+['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', async (e) => { const f = e.dataTransfer.files[0]; if (f) load(new Uint8Array(await f.arrayBuffer()), f.name); });
+$('page').onchange = () => convert(true);
+$('text').onchange = $('fills').onchange = () => convert(true);
+$('units').onchange = $('scale').oninput = $('layers').onchange = () => convert(false);
+$('dl').onclick = () => {
+  const blob = new Blob([last.dxf], { type: 'application/dxf' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = `${fileName}${doc.numPages > 1 ? '-p' + $('page').value : ''}.dxf`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
+</script>
+</body>
+</html>

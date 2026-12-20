@@ -1,0 +1,10 @@
+import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { extractPage, toDXF } from '../converter.js';
+import fs from 'fs';
+const [,, inp, outp, pageNo='1', units='mm', scale='1'] = process.argv;
+const doc = await pdfjs.getDocument({ data: new Uint8Array(fs.readFileSync(inp)), standardFontDataUrl: 'node_modules/pdfjs-dist/standard_fonts/' }).promise;
+const page = await doc.getPage(+pageNo);
+const data = await extractPage(page, pdfjs.OPS);
+const r = toDXF(data, { units, scale: +scale });
+fs.writeFileSync(outp, r.dxf);
+console.log(JSON.stringify({ pages: doc.numPages, counts: r.counts, ext: r.extents.map(v=>+v.toFixed(2)), stats: data.stats, texts: data.texts.map(t=>[t.str,+t.x.toFixed(1),+t.y.toFixed(1),+t.h.toFixed(1),+t.rot.toFixed(0)]) }));

@@ -1,0 +1,10 @@
+{
+  "name": "pdf2dxf",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "description": "Vector PDF to DXF converter that runs in the browser",
+  "license": "MIT",
+  "scripts": { "test": "node test/run.mjs sample.pdf out.dxf 1 && python3 test/check.py out.dxf" },
+  "devDependencies": { "pdfjs-dist": "4.10.38" }
+}
