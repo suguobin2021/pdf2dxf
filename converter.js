@@ -265,7 +265,7 @@ export function toDXF(data, opts = {}) {
 
   const layerTable = [...layers].map(([n, c]) => `0\nLAYER\n2\n${n}\n70\n0\n62\n${c}\n6\nCONTINUOUS`).join('\n');
   const out = [
-    '999', `PDF2DXF v1 - units: ${units}, scale x${opts.scale || 1}`,
+    '999', `PDF2DXF v2 - units: ${units}, scale x${opts.scale || 1}`,
     '0', 'SECTION', '2', 'HEADER',
     '9', '$ACADVER', '1', 'AC1009',
     '9', '$INSBASE', '10', '0.0', '20', '0.0', '30', '0.0',
